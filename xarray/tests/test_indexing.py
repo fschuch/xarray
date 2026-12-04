@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from xarray import DataArray, Dataset, Variable, concat
+from xarray.backends.common import BackendArray
 from xarray.core import indexing, nputils
 from xarray.core.indexes import PandasIndex, PandasMultiIndex
 from xarray.core.types import T_Xarray
@@ -372,6 +373,13 @@ class TestLazyArray:
                 slice(None), np.arange(2, 4), 5, np.arange(2, 4), id="full_slice-array"
             ),
             pytest.param(slice(None), 3, 5, 3, id="full_slice-int"),
+            pytest.param(
+                slice(None),
+                slice(-6, None, -1),
+                5,
+                slice(0, 0, 1),
+                id="full_slice-empty_negative_step_slice",
+            ),
             pytest.param(
                 slice(2, 12, 3), slice(1, 3), 16, slice(5, 11, 3), id="slice_step-slice"
             ),
@@ -815,7 +823,18 @@ def get_indexers(
 
 @pytest.mark.parametrize("size", [100, 99])
 @pytest.mark.parametrize(
-    "sl", [slice(1, -1, 1), slice(None, -1, 2), slice(-1, 1, -1), slice(-1, 1, -2)]
+    "sl",
+    [
+        slice(1, -1, 1),
+        slice(None, -1, 2),
+        slice(-1, 1, -1),
+        slice(-1, 1, -2),
+        # empty slices with a negative step
+        slice(1, 1, -1),
+        slice(1, 3, -1),
+        slice(None, -1, -1),
+        slice(-200, None, -1),
+    ],
 )
 def test_decompose_slice(size, sl) -> None:
     x = np.arange(size)
@@ -1285,6 +1304,39 @@ def test_backend_indexing_non_numpy() -> None:
         raw_indexing_method=array.__getitem__,
     )
     np.testing.assert_array_equal(indexed.array, np.array([1]))
+
+
+class BasicIndexingBackendArray(BackendArray):
+    """Model a backend that only supports basic indexing."""
+
+    def __init__(self, array: np.ndarray) -> None:
+        self.array = array
+        self.shape = array.shape
+        self.dtype = array.dtype
+
+    def __getitem__(self, key: indexing.ExplicitIndexer) -> Any:
+        return indexing.explicit_indexing_adapter(
+            key, self.shape, indexing.IndexingSupport.BASIC, self.array.__getitem__
+        )
+
+
+@pytest.mark.parametrize(
+    "key",
+    [slice(1, 1, -1), slice(1, 3, -1), slice(None, -1, -1), slice(-4, None, -1)],
+)
+@pytest.mark.parametrize("second", [None, slice(None, None, -1)])
+def test_lazy_backend_indexing_empty_negative_step(key, second) -> None:
+    # https://github.com/pydata/xarray/issues/11981
+    data = np.arange(3.0)
+    lazy = Variable("x", indexing.LazilyIndexedArray(BasicIndexingBackendArray(data)))
+
+    expected = data[key]
+    actual = lazy.isel(x=key)
+    if second is not None:
+        expected = expected[second]
+        actual = actual.isel(x=second)
+
+    assert_array_equal(actual.values, expected)
 
 
 @requires_pandas_3
