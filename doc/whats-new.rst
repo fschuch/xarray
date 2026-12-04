@@ -26,6 +26,11 @@ Deprecations
 
 Bug Fixes
 ~~~~~~~~~
+- Lazily indexing a backend array with an empty slice with a negative step, such
+  as ``isel(x=slice(1, 1, -1))``, now selects nothing, as in NumPy, instead of
+  raising ``IndexError`` or, for ``slice(-4, None, -1)`` on three elements,
+  selecting the whole axis (:issue:`11981`).
+  By `Felipe N. Schuch <https://github.com/fschuch>`_.
 
 
 Documentation

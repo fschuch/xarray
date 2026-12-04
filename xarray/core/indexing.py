@@ -277,8 +277,13 @@ def normalize_slice(sl: slice, size: int) -> slice:
     slice(0, 9, 1)
     >>> normalize_slice(slice(None, None, -1), 10)
     slice(9, None, -1)
+    >>> normalize_slice(slice(-11, None, -1), 10)
+    slice(0, 0, 1)
     """
     start, stop, step = sl.indices(size)
+    if not range(start, stop, step):
+        # a negative start would select from the end of the axis
+        return slice(0, 0, 1)
     return slice(start, stop if stop >= 0 else None, step)
 
 
@@ -1275,11 +1280,17 @@ def _decompose_slice(key: slice, size: int) -> tuple[slice, slice]:
 
     >>> _decompose_slice(slice(360, None, -10), 361)
     (slice(0, 361, 10), slice(None, None, -1))
+
+    >>> _decompose_slice(slice(1, 1, -1), 10)
+    (slice(0, 0, None), slice(None, None, None))
     """
     start, stop, step = key.indices(size)
     if step > 0:
         # If key already has a positive step, use it as is in the backend
         return key, slice(None)
+    elif not range(start, stop, step):
+        # an empty range has no last element to start from
+        return slice(0, 0), slice(None)
     else:
         # determine stop precisely for step > 1 case
         # Use the range object to do the calculation
